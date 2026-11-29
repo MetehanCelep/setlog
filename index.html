@@ -446,7 +446,7 @@ function heatBlock(items,sc,opts={}){
 }
 
 /* ---------- state ---------- */
-const S={db:null,user:null,me:null,demo:false,users:{},ready:false,onboard:false,tab:'cal',route:null,view:null,month:null,metric:'w',cmp:{},exq:'',hsel:{},nt:null,nd:null,mf:'weight',open:{},ai:{},loadSlow:false};
+const S={db:null,user:null,me:null,demo:false,users:{},ready:false,onboard:false,tab:'cal',route:null,view:null,month:null,metric:'e1',cmp:{},exq:'',hsel:{},nt:null,nd:null,mf:'weight',open:{},ai:{},loadSlow:false};
 const U=uid=>S.users[uid]||(S.users[uid]={profile:null,programs:[],sessions:[],measures:[],requests:[],messages:[],msgread:[],nutrition:null,nplans:[],nact:null,nscore:null,foods:[],nlog:{},nmeta:null,subs:false});
 const progOf=(uid,pid)=>U(uid).programs.find(p=>p.id===pid);
 const doneSessions=uid=>U(uid).sessions.filter(s=>s.done).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:(a.startedAt||0)-(b.startedAt||0));
@@ -493,8 +493,10 @@ async function ensureMap(uid,pid){
 }
 
 /* ---------- history ---------- */
-function hist(uid){const m={};for(const s of doneSessions(uid))for(const e of s.exercises||[]){const sets=(e.sets||[]).filter(x=>x.r>0&&x.w!=null);if(!sets.length)continue;const k=hk(e);const top=sets.reduce((a,b)=>b.w>a.w||(b.w===a.w&&b.r>a.r)?b:a);(m[k]||(m[k]={name:e.name,ents:[]})).ents.push({date:s.date,wname:s.workoutName,sets,top,e1:Math.max(...sets.map(x=>x.w*(1+x.r/30))),vol:sets.reduce((a,x)=>a+x.w*x.r,0),reps:sets.reduce((a,x)=>a+x.r,0)})}return m}
-const METRICS={w:['En ağır set','kg',e=>e.top.w],e1:['Tahmini 1RM','kg',e=>e.e1],vol:['Hacim','kg',e=>e.vol],reps:['Toplam tekrar','',e=>e.reps]};
+function hist(uid){const m={};for(const s of doneSessions(uid))for(const e of s.exercises||[]){const sets=(e.sets||[]).filter(x=>x.r>0&&x.w!=null);if(!sets.length)continue;const k=hk(e);const top=sets.reduce((a,b)=>b.w>a.w||(b.w===a.w&&b.r>a.r)?b:a);(m[k]||(m[k]={name:e.name,ents:[]})).ents.push({date:s.date,wname:s.workoutName,sets,top,e1:Math.max(...sets.map(x=>x.w*(1+x.r/30))),e1s:sets.reduce((a,b)=>b.w*(1+b.r/30)>a.w*(1+a.r/30)?b:a),vol:sets.reduce((a,x)=>a+x.w*x.r,0),reps:sets.reduce((a,x)=>a+x.r,0)})}return m}
+const METRICS={e1:['Güç (tahmini 1RM)','kg',e=>e.e1],vol:['Hacim','kg',e=>e.vol],reps:['Toplam tekrar','',e=>e.reps]};
+/* İlerleme: ağırlık değiştiyse kg farkı, aynı ağırlıkta tekrar farkı */
+function progTxt(a,b){const dw=Math.round((b.w-a.w)*10)/10;if(dw)return{v:dw,t:(dw>0?'+':'')+fmt(dw)+' kg'};const dr=b.r-a.r;return{v:dr,t:dr?(dr>0?'+':'')+dr+' tekrar':'0'}}
 /* Aynı gün (workout) içindeki son kaydı tercih et; yoksa herhangi bir günün son kaydına düş */
 function prevSets(name,excl,wid){const k=hk(typeof name==='string'?{name}:name);const ss=doneSessions(S.me).filter(s=>s.id!==excl);
   const find=only=>{for(let i=ss.length-1;i>=0;i--){if(only&&ss[i].workoutId!==wid)continue;const e=(ss[i].exercises||[]).find(x=>hk(x)===k);if(e&&e.sets?.some(x=>x.r>0))return e.sets.filter(x=>x.r>0)}return null};
@@ -525,7 +527,7 @@ function drawLine(svg,cfg,f,id){
     s+=`<line x1="${px}" x2="${px}" y1="${T}" y2="${H-B}" stroke="var(--mute)" stroke-dasharray="3 3"/><circle cx="${px}" cy="${py}" r="6.5" fill="${cfg.series[0].color}"/><rect x="${tx}" y="0" width="${tw}" height="24" rx="8" fill="var(--ink)"/><text x="${tx+tw/2}" y="16" text-anchor="middle" style="fill:var(--bg);font-weight:700">${esc(txt)}</text>`}}
   svg.innerHTML=g+s;
 }
-const spark=(vals)=>{if(vals.length<2)return'<svg width="72" height="28"></svg>';const mn=Math.min(...vals),mx=Math.max(...vals),r=mx-mn||1;const d=vals.map((v,i)=>(i?'L':'M')+(i/(vals.length-1)*70+1).toFixed(1)+' '+(25-(v-mn)/r*22).toFixed(1)).join('');return`<svg width="72" height="28" viewBox="0 0 72 28"><path d="${d}" fill="none" stroke="var(--acc)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`};
+const spark=(vals)=>{if(vals.length<2)return'<svg width="72" height="28"></svg>';const mn=Math.min(...vals),mx=Math.max(...vals),r=mx-mn;const d=vals.map((v,i)=>(i?'L':'M')+(i/(vals.length-1)*70+1).toFixed(1)+' '+(r?25-(v-mn)/r*22:14).toFixed(1)).join('');const tr=vals.at(-1)-vals[0];return`<svg width="72" height="28" viewBox="0 0 72 28">${vals.map((v,i)=>`<circle cx="${(i/(vals.length-1)*70+1).toFixed(1)}" cy="${(r?25-(v-mn)/r*22:14).toFixed(1)}" r="${i===vals.length-1?2.6:0}" fill="${tr>0?'var(--good)':tr<0?'var(--acc)':'var(--mute)'}"/>`).join('')}<path d="${d}" fill="none" stroke="${tr>0?'var(--good)':tr<0?'var(--acc)':'var(--mute)'}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`};
 
 /* ---------- views ---------- */
 function whoBar(){const ids=userIds();if(ids.length<2)return'';return`<div class="chips" style="margin:-4px 0 14px">${ids.map(id=>`<button class="chip ${id===S.view?'on':''}" data-a="viewu" data-u="${esc(id)}">${av(id,22)} ${esc(id===S.me?'Ben':nameOf(id))}</button>`).join('')}</div>`}
@@ -627,26 +629,26 @@ function viewGel(){
 }
 function exList(){const hm=hist(S.view);const q=key(S.exq);const items=Object.entries(hm).filter(([k])=>!q||k.includes(q)).sort((a,b)=>a[1].ents.at(-1).date<b[1].ents.at(-1).date?1:-1);
   if(!items.length)return`<div class="card empty">${Object.keys(hm).length?'Eşleşen hareket yok.':'Antrenman kaydettikçe her hareketin grafiği burada oluşur.'}</div>`;
-  return`<div class="card list" style="padding:2px 16px">${items.map(([k,v])=>{const f=v.ents[0].top.w,l=v.ents.at(-1).top,d=l.w-f;return`<button class="li press" data-a="ex" data-k="${esc(k)}"><span class="sp" style="text-align:left"><h3>${esc(v.name)}</h3><span class="sub">${fmt(l.w)} kg × ${l.r} · ${v.ents.length} seans</span></span>${spark(v.ents.slice(-12).map(e=>e.top.w))}${v.ents.length>1?`<span class="delta ${d>0?'up':d<0?'dn':''}">${d>0?'+':''}${fmt(d)}</span>`:''}</button>`}).join('')}</div>`}
+  return`<div class="card list" style="padding:2px 16px">${items.map(([k,v])=>{const l=v.ents.at(-1).top,pg=progTxt(v.ents[0].top,l),d=pg.v;return`<button class="li press" data-a="ex" data-k="${esc(k)}"><span class="sp" style="text-align:left"><h3>${esc(v.name)}</h3><span class="sub">${fmt(l.w)} kg × ${l.r} · ${v.ents.length} seans</span></span>${spark(v.ents.slice(-12).map(e=>e.e1))}${v.ents.length>1?`<span class="delta ${d>0?'up':d<0?'dn':''}">${pg.t}</span>`:''}</button>`}).join('')}</div>`}
 
 function viewEx(){
   const uid=S.view,H=hist(uid);let k=S.route.k;if(!H[k]&&LIB.exIdx[nz(k)])k=LIB.exIdx[nz(k)];const e=H[k];
   const head=`<div class="top"><button class="ibtn bg" data-a="back" aria-label="Geri">${ic('back')}</button></div>`;
   if(!e)return head+`<h1>${esc(S.route.name2||k)}</h1><div class="card empty" style="margin-top:16px">${isMine()?'Bu hareket için henüz kayıt yok. Antrenmanda ağırlık ve tekrar girdikçe grafik oluşur.':'Bu kullanıcının bu harekette kaydı yok.'}</div>`;
-  const [mt,unit,get]=METRICS[S.metric];
+  if(!METRICS[S.metric])S.metric='e1';const [mt,unit,get]=METRICS[S.metric];
   const best=e.ents.reduce((a,b)=>b.top.w>a.top.w||(b.top.w===a.top.w&&b.top.r>a.top.r)?b:a),bE=Math.max(...e.ents.map(x=>x.e1)),bV=Math.max(...e.ents.map(x=>x.vol));
   const others=userIds().filter(id=>id!==uid&&hist(id)[k]);
-  const lab=(x)=>S.metric==='w'?`${fmt(x.top.w)} kg × ${x.top.r}`:S.metric==='reps'?`${x.reps} tekrar`:`${S.metric==='vol'?fmtK(get(x)):fmt(get(x))} kg`;
+  const lab=(x)=>S.metric==='e1'?`${fmt(x.e1s.w)} kg × ${x.e1s.r} · ≈${fmt(Math.round(x.e1))} kg`:S.metric==='reps'?`${x.reps} tekrar`:`${S.metric==='vol'?fmtK(get(x)):fmt(get(x))} kg`;
   const series=[{name:nameOf(uid),color:'#e5352a',pts:e.ents.map(x=>({x:+pd(x.date),y:get(x),lab:lab(x)}))}];
   const cols=['#2a6fe5','#13a06b','#9b3fe0'];others.filter(o=>S.cmp[o]).forEach((o,i)=>series.push({name:nameOf(o),color:cols[i%3],pts:hist(o)[k].ents.map(x=>({x:+pd(x.date),y:get(x),lab:lab(x)}))}));
   CH.ex={series,sel:null};
-  const f=e.ents[0],l=e.ents.at(-1),dw=l.top.w-f.top.w;
+  const f=e.ents[0],l=e.ents.at(-1),pf=progTxt(f.top,l.top),dw=pf.v,pc=f.e1?Math.round((l.e1/f.e1-1)*100):0;
   return head+`<h1>${esc(e.name)}</h1><p class="sub" style="margin:6px 0 16px">${e.ents.length} seans · ilk kayıt ${dShort(f.date)}${isMine()?'':' · '+esc(nameOf(uid))}</p>
-  <div class="g2" style="margin-bottom:12px"><div class="stat"><span>${ic('flame',13)} En ağır set</span><b>${fmt(best.top.w)}<small style="font-size:15px"> kg × ${best.top.r}</small></b></div><div class="stat"><span>Tahmini 1RM</span><b>${fmt(bE)}<small style="font-size:15px"> kg</small></b></div><div class="stat"><span>Son seans</span><b>${fmt(l.top.w)}<small style="font-size:15px"> kg × ${l.top.r}</small></b></div><div class="stat"><span>İlk seansa göre</span><b style="color:${dw>0?'var(--good)':dw<0?'var(--acc)':'inherit'}">${dw>0?'+':''}${fmt(dw)}<small style="font-size:15px"> kg</small></b></div></div>
+  <div class="g2" style="margin-bottom:12px"><div class="stat"><span>${ic('flame',13)} En ağır set</span><b>${fmt(best.top.w)}<small style="font-size:15px"> kg × ${best.top.r}</small></b></div><div class="stat"><span>Tahmini 1RM</span><b>${fmt(bE)}<small style="font-size:15px"> kg</small></b></div><div class="stat"><span>Son seans</span><b>${fmt(l.top.w)}<small style="font-size:15px"> kg × ${l.top.r}</small></b></div><div class="stat"><span>İlk seansa göre</span><b style="color:${dw>0?'var(--good)':dw<0?'var(--acc)':'inherit'}">${pf.t.replace(/ (kg|tekrar)$/,'')}<small style="font-size:15px">${/kg$/.test(pf.t)?' kg':/tekrar$/.test(pf.t)?' tekrar':''}</small></b>${pc?`<div style="font-size:12.5px;font-weight:700;margin-top:2px;color:${pc>0?'var(--good)':'var(--acc)'}">Güç ${pc>0?'+':''}${pc}%</div>`:''}</div></div>
   <div class="card"><div class="chips" style="margin-bottom:12px">${Object.entries(METRICS).map(([m,[n]])=>`<button class="chip ${S.metric===m?'on':''}" data-a="metric" data-m="${m}">${n}</button>`).join('')}</div>
   ${others.length?`<div class="row wrap" style="margin-bottom:10px;gap:6px"><span class="sub">Karşılaştır:</span>${others.map((o,i)=>`<button class="chip ${S.cmp[o]?'on':''}" data-a="cmp" data-u="${o}">${av(o,20)} ${esc(nameOf(o))}</button>`).join('')}</div>`:''}
   <div class="fig" data-c="ex"><svg></svg></div>${series.length>1?`<div class="row wrap" style="gap:14px;margin-top:8px;font-size:13px">${series.map((s,i)=>`<span class="row" style="gap:6px"><i style="width:18px;height:3px;border-radius:3px;background:${s.color};display:block"></i>${esc(i===0&&uid===S.me?'Ben':s.name)}</span>`).join('')}</div>`:''}
-  <p class="sub" style="margin:8px 0 0">${mt}${unit?' ('+unit+')':''} · Noktaya dokunarak değerleri gör. En yüksek seans hacmi: ${fmtK(bV)} kg</p></div>
+  <p class="sub" style="margin:8px 0 0">${S.metric==='e1'?'Güç: en iyi setinin ağırlık ve tekrarından hesaplanan tahmini 1 tekrar maksimumu. Aynı ağırlıkta fazladan yapılan tekrarlar da yükseliş olarak görünür.':mt+(unit?' ('+unit+')':'')} · Noktaya dokunarak değerleri gör. En yüksek seans hacmi: ${fmtK(bV)} kg</p></div>
   <div class="sec"><h2>Geçmiş</h2></div><div class="card list" style="padding:2px 16px">${e.ents.slice().reverse().map(x=>`<div style="padding:12px 0"><div class="row"><h3 class="sp">${dLong(x.date)}</h3><span class="sub">${esc(x.wname||'')}</span></div><div class="setchips">${x.sets.map(s=>`<span class="sc ${s===x.top?'best':''}">${fmt(s.w)} kg × ${s.r}</span>`).join('')}</div></div>`).join('')}</div>`;
 }
 
