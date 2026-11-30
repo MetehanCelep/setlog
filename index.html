@@ -221,9 +221,12 @@ body.resting main{padding-bottom:110px!important}
 .pushc{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:var(--accSoft);border-radius:16px;padding:12px 14px;margin-bottom:12px;font-size:13.5px}
 .pushc b{display:block;font-size:14.5px;color:var(--ink)}.pushc .sub{font-size:12.5px}
 .pushc>svg:first-child{color:var(--acc);flex:none}
-body.chatting .app{padding-top:calc(env(safe-area-inset-top) + 68px)}
-body.chatting{background:var(--bg)}
-.chathead{position:fixed;top:0;left:0;right:0;z-index:25;background:color-mix(in srgb,var(--bg) 80%,transparent);backdrop-filter:saturate(1.6) blur(18px);-webkit-backdrop-filter:saturate(1.6) blur(18px);border-bottom:1px solid var(--line);padding:calc(env(safe-area-inset-top) + 6px) 10px 8px}
+/* chat: fixed shell sized to the visible viewport (keyboard aware) */
+html.chatting,body.chatting{overflow:hidden;overscroll-behavior:none;height:100%}
+body.chatting{position:fixed;inset:0;width:100%;background:var(--bg)}
+body.chatting .app{position:fixed;left:0;right:0;top:var(--vvt,0px);height:calc(var(--vvh,100dvh) - var(--cmph,64px));max-width:none;margin:0;padding:0;display:flex;flex-direction:column}
+body.chatting #chatlist{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:4px max(14px,calc((100% - 540px)/2 + 14px)) 10px}
+.chathead{position:relative;flex:none;z-index:25;background:color-mix(in srgb,var(--bg) 80%,transparent);backdrop-filter:saturate(1.6) blur(18px);-webkit-backdrop-filter:saturate(1.6) blur(18px);border-bottom:1px solid var(--line);padding:calc(env(safe-area-inset-top) + 6px) 10px 8px}
 .chathead .in{max-width:540px;margin:0 auto;display:flex;align-items:center;gap:10px}
 .chathead .ibtn{width:40px;height:40px;border-radius:50%}
 .chathead .nm{flex:1;min-width:0}
@@ -263,9 +266,9 @@ body.chatting{background:var(--bg)}
 @keyframes spin{to{transform:rotate(360deg)}}
 .seen{align-self:flex-end;font-size:11px;font-weight:600;color:var(--mute);margin:3px 4px 0}
 .cempty{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;padding:56px 20px;color:var(--mute);font-size:14px}
-body.chatting main{padding-bottom:calc(84px + env(safe-area-inset-bottom))!important}
-#composer{position:fixed;left:0;right:0;bottom:0;z-index:30;padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:saturate(1.6) blur(18px);-webkit-backdrop-filter:saturate(1.6) blur(18px);border-top:1px solid var(--line)}
+#composer{position:fixed;left:0;right:0;top:calc(var(--vvt,0px) + var(--vvh,100dvh) - var(--cmph,64px));bottom:auto;z-index:30;padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:saturate(1.6) blur(18px);-webkit-backdrop-filter:saturate(1.6) blur(18px);border-top:1px solid var(--line)}
 #composer[hidden]{display:none}
+body.kb #composer{padding-bottom:8px}
 #composer .in{max-width:540px;margin:0 auto;display:flex;gap:8px;align-items:flex-end}
 #composer .cb{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;flex:none;color:var(--ink);background:var(--card2)}
 #composer .cs{background:var(--acc);color:#fff}
@@ -1530,7 +1533,7 @@ function viewChat(){const k=S.route.k,ms=msgsWith(k);let h='',lastDay='';
   const others=userIds().filter(u=>u!==S.me);
   return`<div class="chathead"><div class="in"><button class="ibtn bg" data-a="back" aria-label="Geri">${ic('back',20)}</button>${chatAv(k,38)}<div class="nm"><h2>${esc(chatName(k))}</h2>${k==='all'?`<div class="st">${esc(['Sen',...others.map(nameOf)].join(', '))}</div>`:''}</div></div></div>
   <div class="chat" id="chatlist">${h||`<div class="cempty">${chatAv(k,64)}<b style="color:var(--ink);font-size:16px">${esc(chatName(k))}</b>İlk mesajı sen gönder. Fotoğraf ve sesli mesaj da atabilirsin.</div>`}${seen?`<button class="seen" data-a="minfo" data-id="${lastMine.id}">${seen}</button>`:''}</div>`}
-function openChat(k){if(k!=='all'&&!userIds().includes(k))return;closeSheet();S.tab='msg';S.route={name:'chat',k};S._stick=true;render();requestAnimationFrame(()=>scrollTo(0,document.body.scrollHeight))}
+function openChat(k){if(k!=='all'&&!userIds().includes(k))return;closeSheet();S.tab='msg';S.route={name:'chat',k};S._stick=true;render()}
 
 /* composer */
 const composer=document.createElement('div');composer.id='composer';composer.hidden=true;
@@ -1543,11 +1546,29 @@ function syncComposer(){const rec=!!REC;composer.classList.toggle('rec',rec);
 cmp.addEventListener('input',()=>{cmp.style.height='auto';cmp.style.height=Math.min(120,cmp.scrollHeight)+'px';if(S.route?.name==='chat')(S.drafts||(S.drafts={}))[S.route.k]=cmp.value;syncComposer()});
 let presStarted=false;
 function chatAfterRender(){checkIncoming();if(S.me&&!presStarted){presStarted=true;presence()}const on=S.route?.name==='chat';composer.hidden=!on;document.body.classList.toggle('chatting',on);
-  if(!on){if(REC)stopRec(false);return}
+  if(!on){document.documentElement.classList.remove('chatting');if(REC)stopRec(false);return}
   const k=S.route.k;if(composer.dataset.k!==k){composer.dataset.k=k;cmp.value=S.drafts?.[k]||'';cmp.dispatchEvent(new Event('input'))}
   syncComposer();audUI();resolveMedia();
-  if(S._stick!==false)requestAnimationFrame(()=>scrollTo(0,document.body.scrollHeight))}
-addEventListener('scroll',()=>{if(S.route?.name==='chat')S._stick=innerHeight+scrollY>=document.body.scrollHeight-80},{passive:true});
+  vvSync();const cl=$('#chatlist');if(cl){cl.addEventListener('scroll',()=>{S._stick=cl.scrollTop+cl.clientHeight>=cl.scrollHeight-80;S._chatTop=cl.scrollTop},{passive:true});
+    if(S._stick!==false)toBottom();else if(S._chatTop!=null)cl.scrollTop=S._chatTop}}
+function toBottom(){const cl=$('#chatlist');if(!cl)return;cl.scrollTop=cl.scrollHeight;requestAnimationFrame(()=>{cl.scrollTop=cl.scrollHeight});
+  document.querySelectorAll('#chatlist img').forEach(i=>{if(!i.complete)i.addEventListener('load',()=>{if(S._stick!==false)cl.scrollTop=cl.scrollHeight},{once:true})})}
+/* keep the chat shell glued to the visible area above the iOS keyboard */
+function vvSync(){const vv=window.visualViewport,r=document.documentElement.style;const hgt=vv?vv.height:innerHeight,top=vv?vv.offsetTop:0;
+  r.setProperty('--vvh',hgt+'px');r.setProperty('--vvt',top+'px');r.setProperty('--cmph',composer.offsetHeight+'px');
+  document.body.classList.toggle('kb',innerHeight-hgt>120);document.documentElement.classList.toggle('chatting',S.route?.name==='chat');
+  if(S.route?.name==='chat'&&(window.scrollY||0)!==0&&!vv)scrollTo(0,0)}
+if(window.visualViewport){let lastH=visualViewport.height;const f=()=>{if(S.route?.name!=='chat')return;const grew=visualViewport.height<lastH;lastH=visualViewport.height;vvSync();if(grew&&S._stick!==false)toBottom()};visualViewport.addEventListener('resize',f);visualViewport.addEventListener('scroll',f)}
+addEventListener('resize',()=>{if(S.route?.name==='chat')vvSync()});
+if(window.ResizeObserver)new ResizeObserver(()=>{if(S.route?.name==='chat'){const was=S._stick;vvSync();if(was!==false)toBottom()}}).observe(composer);
+/* swipe down on the messages (or the composer) closes the keyboard; tapping the messages too */
+{let y0=null,x0=0,moved=false;
+  const start=e=>{if(S.route?.name!=='chat')return;y0=e.touches[0].clientY;x0=e.touches[0].clientX;moved=false};
+  const move=e=>{if(y0==null||document.activeElement!==cmp)return;const dy=e.touches[0].clientY-y0,dx=Math.abs(e.touches[0].clientX-x0);if(dy>28&&dy>dx*1.4){cmp.blur();y0=null}else if(Math.abs(dy)>8)moved=true};
+  const end=e=>{const t=e.target;if(y0!=null&&!moved&&document.activeElement===cmp&&t.closest('#chatlist')&&!t.closest('[data-a]'))cmp.blur();y0=null};
+  document.addEventListener('touchstart',start,{passive:true});document.addEventListener('touchmove',move,{passive:true});document.addEventListener('touchend',end,{passive:true})}
+cmp.addEventListener('focus',()=>{S._stick=true;setTimeout(()=>{vvSync();toBottom()},60);setTimeout(()=>{vvSync();toBottom()},350)});
+cmp.addEventListener('blur',()=>setTimeout(vvSync,60));
 function notify(k,body){try{sb?.functions?.invoke('push',{body:{action:'send',to:k,body}}).catch(()=>{})}catch{}}
 async function sendMsg(){const k=S.route?.name==='chat'?S.route.k:null;const t=cmp.value.trim();if(!k||!t)return;
   const id=newMid();cmp.value='';cmp.dispatchEvent(new Event('input'));S._stick=true;
