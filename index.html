@@ -269,6 +269,8 @@ body.chatting #chatlist{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scr
 #composer{position:fixed;left:0;right:0;top:calc(var(--vvt,0px) + var(--vvh,100dvh) - var(--cmph,64px));bottom:auto;z-index:30;padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:saturate(1.6) blur(18px);-webkit-backdrop-filter:saturate(1.6) blur(18px);border-top:1px solid var(--line)}
 #composer[hidden]{display:none}
 body.kb #composer{padding-bottom:8px}
+body.kbanim.chatting .app{transition:height .33s cubic-bezier(.32,.72,0,1),top .33s cubic-bezier(.32,.72,0,1)}
+body.kbanim #composer{transition:top .33s cubic-bezier(.32,.72,0,1),padding-bottom .33s cubic-bezier(.32,.72,0,1)}
 #composer .in{max-width:540px;margin:0 auto;display:flex;gap:8px;align-items:flex-end}
 #composer .cb{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;flex:none;color:var(--ink);background:var(--card2)}
 #composer .cs{background:var(--acc);color:#fff}
@@ -1546,7 +1548,7 @@ function syncComposer(){const rec=!!REC;composer.classList.toggle('rec',rec);
 cmp.addEventListener('input',()=>{cmp.style.height='auto';cmp.style.height=Math.min(120,cmp.scrollHeight)+'px';if(S.route?.name==='chat')(S.drafts||(S.drafts={}))[S.route.k]=cmp.value;syncComposer()});
 let presStarted=false;
 function chatAfterRender(){checkIncoming();if(S.me&&!presStarted){presStarted=true;presence()}const on=S.route?.name==='chat';composer.hidden=!on;document.body.classList.toggle('chatting',on);
-  if(!on){document.documentElement.classList.remove('chatting');if(REC)stopRec(false);return}
+  if(!on){document.documentElement.classList.remove('chatting');document.body.classList.remove('kbanim','kb');if(REC)stopRec(false);return}
   const k=S.route.k;if(composer.dataset.k!==k){composer.dataset.k=k;cmp.value=S.drafts?.[k]||'';cmp.dispatchEvent(new Event('input'))}
   syncComposer();audUI();resolveMedia();
   vvSync();const cl=$('#chatlist');if(cl){cl.addEventListener('scroll',()=>{S._stick=cl.scrollTop+cl.clientHeight>=cl.scrollHeight-80;S._chatTop=cl.scrollTop},{passive:true});
@@ -1554,21 +1556,41 @@ function chatAfterRender(){checkIncoming();if(S.me&&!presStarted){presStarted=tr
 function toBottom(){const cl=$('#chatlist');if(!cl)return;cl.scrollTop=cl.scrollHeight;requestAnimationFrame(()=>{cl.scrollTop=cl.scrollHeight});
   document.querySelectorAll('#chatlist img').forEach(i=>{if(!i.complete)i.addEventListener('load',()=>{if(S._stick!==false)cl.scrollTop=cl.scrollHeight},{once:true})})}
 /* keep the chat shell glued to the visible area above the iOS keyboard */
-function vvSync(){const vv=window.visualViewport,r=document.documentElement.style;const hgt=vv?vv.height:innerHeight,top=vv?vv.offsetTop:0;
-  r.setProperty('--vvh',hgt+'px');r.setProperty('--vvt',top+'px');r.setProperty('--cmph',composer.offsetHeight+'px');
-  document.body.classList.toggle('kb',innerHeight-hgt>120);document.documentElement.classList.toggle('chatting',S.route?.name==='chat');
-  if(S.route?.name==='chat'&&(window.scrollY||0)!==0&&!vv)scrollTo(0,0)}
-if(window.visualViewport){let lastH=visualViewport.height;const f=()=>{if(S.route?.name!=='chat')return;const grew=visualViewport.height<lastH;lastH=visualViewport.height;vvSync();if(grew&&S._stick!==false)toBottom()};visualViewport.addEventListener('resize',f);visualViewport.addEventListener('scroll',f)}
+/* Chat shell follows the visible area above the keyboard. On iOS the keyboard's
+   resize event arrives only after its animation, so we predict its height on
+   focus/blur and animate together with it, then settle on the real value. */
+const KB_EASE='cubic-bezier(.32,.72,0,1)',KB_MS=330;
+let kbH=+(localStorage.getItem('setlog_kb')||0)||0,kbWant=null,kbTimer=0;
+function setVV(h,t){const r=document.documentElement.style;r.setProperty('--vvh',h+'px');r.setProperty('--vvt',t+'px')}
+function vvSync(){const vv=window.visualViewport;if(S.route?.name!=='chat'){document.documentElement.classList.remove('chatting');return}
+  document.documentElement.classList.add('chatting');document.documentElement.style.setProperty('--cmph',composer.offsetHeight+'px');
+  const hgt=vv?vv.height:innerHeight,top=vv?vv.offsetTop:0,kb=innerHeight-hgt;
+  if(kbWant!=null){const realOpen=kb>120;if((kbWant&&!realOpen)||(!kbWant&&realOpen))return}/* still animating: keep the prediction */
+  if(kb>120){kbH=kb;try{localStorage.setItem('setlog_kb',String(Math.round(kb)))}catch{}}
+  document.body.classList.toggle('kb',kb>120);setVV(hgt,top)}
+function followBottom(ms){if(S._stick===false)return;const cl=$('#chatlist');if(!cl)return;const end=performance.now()+ms;
+  const f=()=>{cl.scrollTop=cl.scrollHeight;if(performance.now()<end)requestAnimationFrame(f)};requestAnimationFrame(f)}
+function kbPredict(open){if(!isIOS||S.route?.name!=='chat')return;clearTimeout(kbTimer);kbWant=open;
+  const guess=kbH||Math.round(innerHeight*.4);document.body.classList.add('kbanim');document.body.classList.toggle('kb',open);
+  setVV(open?innerHeight-guess:innerHeight,0);followBottom(KB_MS+80);
+  kbTimer=setTimeout(()=>{kbWant=null;vvSync();followBottom(KB_MS);setTimeout(()=>document.body.classList.remove('kbanim'),KB_MS+40)},900)}
+if(window.visualViewport){const f=()=>{if(S.route?.name!=='chat')return;const was=kbWant;
+    const kb=innerHeight-visualViewport.height;if(kbWant!=null&&((kbWant&&kb>120)||(!kbWant&&kb<=120))){kbWant=null;clearTimeout(kbTimer);setTimeout(()=>document.body.classList.remove('kbanim'),KB_MS+40)}
+    if(was==null&&!isIOS)document.body.classList.add('kbanim');vvSync();followBottom(KB_MS)};
+  visualViewport.addEventListener('resize',f);visualViewport.addEventListener('scroll',f)}
 addEventListener('resize',()=>{if(S.route?.name==='chat')vvSync()});
-if(window.ResizeObserver)new ResizeObserver(()=>{if(S.route?.name==='chat'){const was=S._stick;vvSync();if(was!==false)toBottom()}}).observe(composer);
+if(window.ResizeObserver)new ResizeObserver(()=>{if(S.route?.name==='chat'){vvSync();followBottom(200)}}).observe(composer);
+/* focus without letting iOS pan the whole page */
+cmp.addEventListener('touchend',e=>{if(document.activeElement!==cmp&&isIOS){e.preventDefault();kbPredict(true);cmp.focus({preventScroll:true})}},{passive:false});
+cmp.addEventListener('focus',()=>{S._stick=true;if(kbWant!==true&&!(document.body.classList.contains('kb')&&kbWant==null))kbPredict(true)});
+composer.addEventListener('mousedown',e=>{if(e.target.closest('.cb')&&document.activeElement===cmp)e.preventDefault()});
+cmp.addEventListener('blur',()=>{if(S.route?.name==='chat')kbPredict(false)});
 /* swipe down on the messages (or the composer) closes the keyboard; tapping the messages too */
 {let y0=null,x0=0,moved=false;
   const start=e=>{if(S.route?.name!=='chat')return;y0=e.touches[0].clientY;x0=e.touches[0].clientX;moved=false};
   const move=e=>{if(y0==null||document.activeElement!==cmp)return;const dy=e.touches[0].clientY-y0,dx=Math.abs(e.touches[0].clientX-x0);if(dy>28&&dy>dx*1.4){cmp.blur();y0=null}else if(Math.abs(dy)>8)moved=true};
   const end=e=>{const t=e.target;if(y0!=null&&!moved&&document.activeElement===cmp&&t.closest('#chatlist')&&!t.closest('[data-a]'))cmp.blur();y0=null};
   document.addEventListener('touchstart',start,{passive:true});document.addEventListener('touchmove',move,{passive:true});document.addEventListener('touchend',end,{passive:true})}
-cmp.addEventListener('focus',()=>{S._stick=true;setTimeout(()=>{vvSync();toBottom()},60);setTimeout(()=>{vvSync();toBottom()},350)});
-cmp.addEventListener('blur',()=>setTimeout(vvSync,60));
 function notify(k,body){try{sb?.functions?.invoke('push',{body:{action:'send',to:k,body}}).catch(()=>{})}catch{}}
 async function sendMsg(){const k=S.route?.name==='chat'?S.route.k:null;const t=cmp.value.trim();if(!k||!t)return;
   const id=newMid();cmp.value='';cmp.dispatchEvent(new Event('input'));S._stick=true;
